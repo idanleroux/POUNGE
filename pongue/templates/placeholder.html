@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Placeholder — {{ title }}{% endblock %}
+{% block body_class %}{{ screen }}{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 560px; margin: 0 auto;">
+  <h2>{{ title }}</h2>
+  <p style="color: var(--muted);">This screen is wired in M4/M5/M6. The run services and repository layer are in place.</p>
+  <a href="{{ url_for('pages.map', run_id=run_id) }}" class="btn">Back to Map</a>
+</div>
+{% endblock %}

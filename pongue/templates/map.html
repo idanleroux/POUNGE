@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Map{% endblock %}
+{% block body_class %}map{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 640px; margin: 0 auto;">
+  <h2>Run Map <span class="chip">Act {{ run.act }} of 3</span></h2>
+  <p>HP: <strong>{{ run.hp }}</strong> &middot; Coins: <strong>{{ run.coins }}</strong> &middot; Node {{ run.node_index }} of 12</p>
+  <p style="color: var(--muted); font-size: 0.9rem;">Map generation and node navigation are wired in M4. Choose a node below to proceed.</p>
+
+  <div class="grid cols-2" style="margin-top: 1.2rem;">
+    <a href="{{ url_for('pages.match', run_id=run.id) }}" class="btn" style="width: 100%;">Match Node</a>
+    <a href="{{ url_for('pages.shop', run_id=run.id) }}" class="btn ghost" style="width: 100%;">Shop</a>
+  </div>
+  <div class="grid cols-2" style="margin-top: 0.8rem;">
+    <a href="{{ url_for('pages.rest', run_id=run.id) }}" class="btn ghost" style="width: 100%;">Rest</a>
+    <a href="{{ url_for('pages.event', run_id=run.id) }}" class="btn ghost" style="width: 100%;">Event</a>
+  </div>
+
+  <div style="margin-top: 1.4rem;">
+    <a href="{{ url_for('pages.title') }}" class="btn ghost" style="width: 100%;">Return to Title</a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}New Run{% endblock %}
+{% block body_class %}new-run{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 560px; margin: 0 auto;">
+  <h2>New Run</h2>
+  <p class="sr-only">Choose a loadout, optional seed, and ascension to start a run.</p>
+
+  <form method="post" action="{{ url_for('pages.create_run') }}">
+    <div class="form-row">
+      <div>
+        <label>Loadout</label>
+        <select name="loadout">
+          <option value="classic">Classic — Smash, balanced</option>
+          <option value="comet">Comet — faster ball, weaker Smash</option>
+          <option value="orbit">Orbit — satellite ball</option>
+          <option value="pinball">Pinball — bumpers, lower HP, more coins</option>
+          <option value="glass">Glass — points count extra, 3 HP</option>
+          <option value="architect">Architect — Time Dilation + 2 random upgrades (unlock)</option>
+        </select>
+      </div>
+      <div>
+        <label>Ascension</label>
+        <select name="ascension">
+          <option value="0">0 — Normal</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+        </select>
+      </div>
+    </div>
+
+    <label>Seed (optional, leave blank for random)</label>
+    <input type="text" name="seed" placeholder="e.g. neon-pong-7" maxlength="24">
+
+    <div style="margin-top: 1.6rem; display: flex; gap: 0.8rem;">
+      <button type="submit" class="btn primary" style="width: 100%;">Start Run</button>
+      <a href="{{ url_for('pages.title') }}" class="btn ghost" style="width: 100%;">Back</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 560px; margin: 0 auto;">
+  <h2>Settings</h2>
+  <form>
+    <div class="form-row">
+      <div>
+        <label>Sound</label>
+        <select name="sound"><option>on</option><option>off</option></select>
+      </div>
+      <div>
+        <label>Reduce motion</label>
+        <select name="reduce_motion"><option>off</option><option>on</option></select>
+      </div>
+    </div>
+    <label>Colorblind-safe palette</label>
+    <select name="colorblind"><option>off</option><option>on</option></select>
+    <button type="submit" class="btn primary">Save</button>
+  </form>
+  <a href="{{ url_for('pages.title') }}" class="btn ghost">Back to Title</a>
+</div>
+{% endblock %}

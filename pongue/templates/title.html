@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Title{% endblock %}
+{% block body_class %}title-page{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 520px; margin: 2rem auto;">
+  <h1 style="font-size: 2.6rem; text-align: center; letter-spacing: 0.2em; text-shadow: 0 0 16px var(--neon-cyan); margin-bottom: 0.2rem;">PONGUE</h1>
+  <p style="text-align: center; color: var(--muted); margin-bottom: 1.6rem;">A Pong Roguelike — Flask / Python Edition</p>
+
+  <a href="{{ url_for('pages.new_run') }}" class="btn primary btn-lg" style="width: 100%; justify-content: center;">New Run</a>
+
+  <div style="margin-top: 1.4rem;">
+    <a href="{{ url_for('pages.vault') }}" class="btn ghost" style="width: 48%;">Vault</a>
+    <a href="{{ url_for('pages.codex') }}" class="btn ghost" style="width: 48%;">Codex</a>
+  </div>
+  <div style="margin-top: 0.6rem;">
+    <a href="{{ url_for('pages.stats') }}" class="btn ghost" style="width: 48%;">Stats</a>
+    <a href="{{ url_for('pages.help_page') }}" class="btn ghost" style="width: 48%;">Help</a>
+  </div>
+
+  <div style="margin-top: 1.6rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8rem; text-align: center;">
+    Server-authoritative Pong roguelike &middot; all game logic in Python
+  </div>
+</div>
+{% endblock %}

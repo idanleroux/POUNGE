@@ -132,6 +132,62 @@ function _step(dt) {
   if (_current && _current.update) _current.update(dt, input);
 }
 
+// Surface JS errors directly on the canvas so a broken scene isn't mistaken
+// for a black screen.
+function _showErrorOnCanvas(message) {
+  try {
+    const c = _canvas;
+    const w = c.width / Math.max(1, _dpr);
+    const h = c.height / Math.max(1, _dpr);
+    _ctx.setTransform(1, 0, 0, 1, 0, 0);
+    _ctx.fillStyle = '#0a0a12';
+    _ctx.fillRect(0, 0, w, h);
+    _ctx.fillStyle = '#ff3333';
+    _ctx.font = 'bold 20px monospace';
+    _ctx.textAlign = 'center';
+    _ctx.textBaseline = 'middle';
+    _ctx.fillText('PONGUE ERROR', w / 2, h / 2 - 20);
+    _ctx.fillStyle = '#ccccdd';
+    _ctx.font = '14px monospace';
+    const lines = String(message).split('\n').slice(0, 4);
+    lines.forEach((line, i) => {
+      _ctx.fillText(line, w / 2, h / 2 + 10 + i * 20);
+    });
+  } catch (e) {
+    console.error('Error while rendering error:', e);
+  }
+}
+
+function _safeStep(dt) {
+  try {
+    _step(dt);
+  } catch (e) {
+    _running = false;
+    _showErrorOnCanvas('Simulation error:\n' + (e && e.stack ? e.stack.split('\n')[0] : e));
+    console.error('[main] simulation error', e);
+  }
+}
+
+function _safeDrawFrame(alpha) {
+  try {
+    _drawFrame(alpha);
+  } catch (e) {
+    _running = false;
+    _showErrorOnCanvas('Render error:\n' + (e && e.stack ? e.stack.split('\n')[0] : e));
+    console.error('[main] render error', e);
+  }
+}
+
+window.addEventListener('error', (ev) => {
+  _showErrorOnCanvas('Uncaught error:\n' + (ev.message || 'unknown'));
+  console.error('[main] uncaught error', ev);
+});
+
+window.addEventListener('unhandledrejection', (ev) => {
+  _showErrorOnCanvas('Unhandled promise rejection:\n' + (ev.reason && ev.reason.message ? ev.reason.message : String(ev.reason)));
+  console.error('[main] unhandled rejection', ev);
+});
+
 export function start(canvasEl) {
   _canvas = canvasEl;
   const ctx = canvasEl.getContext('2d', { alpha: false });
@@ -144,6 +200,9 @@ export function start(canvasEl) {
 
   window.addEventListener('resize', _resize);
   _resize();
+
+  // Connect input (keyboard / mouse / touch / gamepad)
+  input.connect(canvasEl);
 
   // Boot into the splash screen on first frame
   setScene(SCENE.BOOT, {});
@@ -173,7 +232,8 @@ function _loop(now) {
   input.beginFrame();
   let steps = 0;
   while (_accumulator >= _dt) {
-    _step(_dt);
+    _safeStep(_dt);
+    if (!_running) break;
     _accumulator -= _dt;
     steps++;
     if (steps > CONFIG.MAX_ACCUMULATOR_STEPS) {
@@ -184,7 +244,7 @@ function _loop(now) {
   input.endFrame();
 
   const alpha = _accumulator / _dt;
-  _drawFrame(alpha);
+  _safeDrawFrame(alpha);
 }
 
 // Expose for tests / headless

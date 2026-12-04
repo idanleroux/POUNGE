@@ -237,4 +237,3 @@ export const matchScene = {
 };
 
 export default matchScene;
-export { matchScene };

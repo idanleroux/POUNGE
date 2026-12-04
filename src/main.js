@@ -219,6 +219,7 @@ export function start(canvasEl) {
 
   // Boot into the splash screen on first frame
   setScene(SCENE.BOOT, {});
+  _applyPending();
 
   _lastTime = performance.now();
   _running = true;

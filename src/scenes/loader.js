@@ -10,7 +10,10 @@ const boot = {
   },
   update(dt, input) {
     this._t += dt;
-    if (this._t > 0.6) {
+    const anyKey = input.justPressed('confirm') || input.justPressed('ability') ||
+      input.justPressed('up') || input.justPressed('down') ||
+      input.justPressed('left') || input.justPressed('right');
+    if (this._t > 0.4 || anyKey) {
       console.log('[boot] advancing to title after', this._t, 's');
       setScene(SCENE.TITLE, {});
     }

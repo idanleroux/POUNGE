@@ -109,13 +109,14 @@ function _computeLetterbox() {
 }
 
 function _clearScreen() {
-  _ctx.fillStyle = '#000000';
+  // Default to the game's bg color so a blank canvas isn't pitch black
+  // between scene loads or before the first scene applies.
+  _ctx.fillStyle = CONFIG.COLOR.bg;
   _ctx.fillRect(0, 0, _displayW, _displayH);
 }
 
 function _drawFrame(alpha) {
   _clearScreen();
-  if (!_current) return;
   const lb = _computeLetterbox();
   _ctx.save();
   _ctx.translate(lb.offX, lb.offY);
@@ -123,7 +124,18 @@ function _drawFrame(alpha) {
   // Fill letterbox area color
   _ctx.fillStyle = CONFIG.COLOR.bg;
   _ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-  if (_current.render) _current.render(_ctx, alpha);
+  if (_current && _current.render) {
+    _current.render(_ctx, alpha);
+  } else {
+    // No scene yet — draw a bright startup marker so we know rendering works.
+    _ctx.fillStyle = '#ff00ff';
+    _ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    _ctx.fillStyle = '#ffffff';
+    _ctx.font = 'bold 24px monospace';
+    _ctx.textAlign = 'center';
+    _ctx.textBaseline = 'middle';
+    _ctx.fillText('PONGUE — starting...', CONFIG.LOGICAL_WIDTH / 2, CONFIG.LOGICAL_HEIGHT / 2);
+  }
   _ctx.restore();
 }
 
@@ -200,22 +212,8 @@ export function start(canvasEl) {
   _ctx = ctx;
   _ctx.imageSmoothingEnabled = true;
 
-  // Immediate feedback: bright magenta fill so we know the canvas context works
-  // even before any scene loads.
-  const w = canvasEl.width / Math.max(1, _dpr);
-  const h = canvasEl.height / Math.max(1, _dpr);
-  _ctx.setTransform(1, 0, 0, 1, 0, 0);
-  _ctx.fillStyle = '#ff00ff';
-  _ctx.fillRect(0, 0, w, h);
-  _ctx.fillStyle = '#ffffff';
-  _ctx.font = 'bold 24px monospace';
-  _ctx.textAlign = 'center';
-  _ctx.textBaseline = 'middle';
-  _ctx.fillText('PONGUE — starting...', w / 2, h / 2);
-
   window.addEventListener('resize', _resize);
-  _resize();
-
+  // Don't draw yet — _drawFrame handles the no-scene state with a startup marker.
   // Connect input (keyboard / mouse / touch / gamepad)
   input.connect(canvasEl);
 

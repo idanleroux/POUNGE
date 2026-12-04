@@ -16,10 +16,12 @@ python run.py
 ```
 Set `PONGUE_BIND_ALL=1` to serve on `0.0.0.0` for LAN/phone play.
 
-**Status:** M1 Foundation in progress. App factory, config, extensions, DB
-models (SQLite), repository interfaces + SQL impl, health endpoint, server
-rendered pages, thin JS client stub, and pytest suite are in place. `python
-run.py` serves the title page and tests pass.
+**Status:** M1 Foundation, M2 Core Sim, and M3 Real-Time Web Match complete.
+`python run.py` serves the title page, health reports `db: sqlite, status: ok,
+supabase: disabled`, the pure-Python sim (120 Hz fixed timestep, swept
+collisions, deterministic snapshots) passes 17 tests, and the SocketIO match
+manager emits snapshots to the thin JS client (round-trip verified via test
+client). All tests pass (19). M4 Run Skeleton in progress.
 
 ## 2. Decision Log
 
@@ -31,6 +33,12 @@ run.py` serves the title page and tests pass.
 | 2026-12-04 | Auto-create DB tables on first run in app factory (`db.create_all()`) | Requiring a separate `init-db` step | `python run.py` should just work offline (M1 acceptance) |
 | 2026-12-04 | `text("SELECT 1")` health check inside pages blueprint; removed duplicate from app factory | Keeping health only in app factory | Single source of truth for `/healthz` + `/admin/health` |
 | 2026-12-04 | Guest profile tied to signed Flask session cookie; no auth yet | Flask-Login, full accounts | Plan-fixed; accounts are a future/Supabase concern (stub only) |
+| 2026-12-04 | Models inherit from `Base = db.Model` (not a standalone DeclarativeBase) | Separate base + `db.create_all()` | `db.create_all()` wouldn't see tables on a separate metadata |
+| 2026-12-04 | Tests use a file-based temp SQLite DB (not `:memory:`) | `:memory:` SQLite | In-memory SQLite gives a fresh empty DB per connection; tables created by `create_all()` were invisible to the test client |
+| 2026-12-04 | Match serve countdown: `return` after `_start_rally()` so velocity isn't zeroed | Letting the code below reset velocity | Bug fix: rally launch velocity was immediately wiped |
+| 2026-12-04 | Player paddle collides when ball moves toward it; opponent when moving right | Mixed-up flags caused player paddle to miss left-moving balls | Bug fix: corrected paddle-collision direction flags |
+| 2026-12-04 | Rally failsafe may briefly exceed the normal speed cap to break endless rallies | Hard cap at MAX_SPEED | Prevents a softlock between two perfect paddles |
+| 2026-12-04 | Vendored socket.io-client 4.7.2 into `static/js/vendor/` | CDN load | Flask-SocketIO 5.x doesn't auto-serve the client JS; vendoring keeps LAN/offline play working |
 
 ## 3. Architecture notes
 

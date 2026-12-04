@@ -67,6 +67,21 @@
       maybePlayAudio(state.events || []);
     });
 
+    socket.on("match_ended", function (packet) {
+      // Match over: the server already applied the result to the run and
+      // advanced the node. Return to the map to pick the next encounter.
+      var data = packet && packet.snapshot ? packet : {};
+      var runId = window.PONGUE_CLIENT_CONFIG && window.PONGUE_CLIENT_CONFIG.runId;
+      showStatus("Match over — returning to map", false);
+      setTimeout(function () {
+        if (runId) {
+          window.location.href = "/run/" + runId + "/map";
+        } else {
+          window.location.reload();
+        }
+      }, 1200);
+    });
+
     socket.on("event", function (ev) {
       maybePlayAudio([ev]);
     });

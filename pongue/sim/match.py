@@ -40,11 +40,15 @@ class Match:
         start_hp: int = world.DEFAULT_START_HP,
         ai: OpponentAI | None = None,
         rng: SeedableRandom | None = None,
+        ball_speed_mult: float = 1.0,
+        paddle_speed_mult: float = 1.0,
     ) -> None:
         self.seed = seed
         self.rng = rng if rng is not None else SeedableRandom(seed)
         self.target_score = int(target_score)
         self.start_hp = int(start_hp)
+        self.ball_speed_mult = float(ball_speed_mult)
+        self.paddle_speed_mult = float(paddle_speed_mult)
 
         self.ball = Ball(world.ARENA_W / 2.0, world.ARENA_H / 2.0)
         self.player = Paddle(world.PLAYER_PADDLE_X, world.ARENA_H / 2.0 - world.PADDLE_H / 2.0, "left")
@@ -137,7 +141,7 @@ class Match:
             toward_player = True  # first serve: toward player
 
         vx, vy = scoring.serve_angle_toward(toward_player, self.rng)
-        self.ball.set_speed(world.BASE_SPEED, vx, vy)
+        self.ball.set_speed(world.BASE_SPEED * self.ball_speed_mult, vx, vy)
         self.bus.publish("serve", self.tick, vx=self.ball.vx, vy=self.ball.vy)
 
     def _update_play(self, dt: float) -> None:
@@ -315,7 +319,7 @@ class Match:
 
     def _move_paddle_toward(self, paddle: Paddle, target_y: float, dt: float) -> None:
         diff = target_y - paddle.center_y
-        step = world.PADDLE_MAX_SPEED * dt
+        step = world.PADDLE_MAX_SPEED * self.paddle_speed_mult * dt
         if abs(diff) <= step:
             paddle.y = target_y - paddle.h / 2.0
         else:

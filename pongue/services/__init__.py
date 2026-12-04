@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..repositories.base import Repositories
+from ..run.map import generate_map
+from ..run.state import RunMachine
 
 
 def _new_id() -> str:
@@ -60,6 +62,7 @@ class RunSummary:
 class RunService:
     def __init__(self, repos: Repositories) -> None:
         self.repos = repos
+        self.machine = RunMachine(repos)
 
     def create_run(
         self,
@@ -67,18 +70,25 @@ class RunService:
         seed: str,
         loadout: str = "classic",
         ascension: int = 0,
+        start_hp: int = 5,
     ) -> RunSummary:
+        data = self.machine.create_run_dict(seed, loadout, ascension, start_hp)
         from ..models import Run
 
         run = Run(
             id=_new_id(),
             profile_id=profile_id,
-            seed=seed,
-            status="active",
-            loadout=loadout,
-            ascension=ascension,
-            act=1,
-            node_index=0,
+            seed=data["seed"],
+            status=data["status"],
+            loadout=data["loadout"],
+            ascension=data["ascension"],
+            act=data["act"],
+            node_index=data["node_index"],
+            hp=data["hp"],
+            coins=data["coins"],
+            upgrades=data["upgrades"],
+            map=data["map"],
+            target_score=data["target_score"],
         )
         self.repos.run.create_run(run)
         return RunSummary(
@@ -102,6 +112,37 @@ class RunService:
             hp=run.hp,
             coins=run.coins,
         )
+
+    def advance_node(self, run_id: str, bot_skill: str = "medium") -> dict[str, Any]:
+        """Advance the run by one node (resolving match nodes headlessly).
+
+        Returns the node outcome plus an updated run summary. Persists the run.
+        """
+        run = self.repos.run.get_run(run_id)
+        if run is None:
+            return {"error": "run not found"}
+
+        from ..sim.bot import Bot
+
+        outcome = self.machine.advance_node(run, bot=Bot(skill=bot_skill))
+        self.repos.run.save_run(run)
+
+        outcome["run"] = RunSummary(
+            id=run.id,
+            status=run.status,
+            act=run.act,
+            node_index=run.node_index,
+            hp=run.hp,
+            coins=run.coins,
+        )
+        return outcome
+
+    def list_runs(self, profile_id: str, limit: int = 50) -> list[RunSummary]:
+        runs = self.repos.run.list_runs(profile_id, limit)
+        return [RunSummary(
+            id=r.id, status=r.status, act=r.act, node_index=r.node_index,
+            hp=r.hp, coins=r.coins,
+        ) for r in runs]
 
 
 class MatchService:

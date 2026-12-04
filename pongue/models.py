@@ -71,6 +71,7 @@ class Run(Base):
     )  # active/won/lost/abandoned
     loadout: Mapped[str] = mapped_column(String(40), nullable=False, default="classic")
     ascension: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    target_score: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     act: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     node_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hp: Mapped[int] = mapped_column(Integer, nullable=False, default=5)

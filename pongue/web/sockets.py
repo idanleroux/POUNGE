@@ -15,11 +15,14 @@ from flask_socketio import emit, join_room
 from ..extensions import socketio
 from ..sim.match import Match
 from ..sim import world
+from .. import models
+from ..repositories import build_repos
+from ..run.map import node_type_at, NODES_PER_ACT, NUM_NODES
+from ..run.state import RunMachine
 
 sockets_bp = Blueprint("sockets", __name__)
 
-# Default target score / starting HP for a web match; overridden later from the
-# run / node configuration (M4).
+# Default target score / starting HP for a web match; overridden per run/node.
 WEB_TARGET_SCORE = 5
 WEB_START_HP = 5
 
@@ -28,14 +31,16 @@ class MatchThread(threading.Thread):
     """Dedicated per-match simulation thread (fixed 120 Hz timestep).
 
     Owns one Match, steps it every fixed tick, applies the latest client input
-    intent, and emits snapshots to the match room at SNAPSHOT_HZ.
+    intent, and emits snapshots to the match room at SNAPSHOT_HZ. When the match
+    reaches gameover it emits a final snapshot plus ``match_ended`` and stops.
     """
 
-    def __init__(self, socketio, match, room: str) -> None:
+    def __init__(self, socketio, match, room: str, on_end=None) -> None:
         super().__init__(daemon=True)
         self.socketio = socketio
         self.match = match
         self.room = room
+        self.on_end = on_end
         self._stop = threading.Event()
         self._paused = threading.Event()
         self._lock = threading.Lock()
@@ -55,24 +60,32 @@ class MatchThread(threading.Thread):
                 self.match.step(world.FIXED_DT)
                 ticks += 1
                 if ticks % self._snapshot_every == 0:
-                    snap = self.match.snapshot()
-                    try:
-                        self.socketio.emit("snapshot", snap, room=self.room)
-                    except Exception:
-                        # Never let a failed emit kill the sim thread.
-                        pass
+                    self._emit_snapshot()
                 if self.match.phase == "gameover":
-                    # Final snapshot, then stop the thread.
+                    self._emit_snapshot()
                     try:
                         self.socketio.emit(
-                            "snapshot", self.match.snapshot(), room=self.room
+                            "match_ended",
+                            {"run_id": self.room, "snapshot": self.match.snapshot()},
+                            room=self.room,
                         )
                     except Exception:
                         pass
+                    if self.on_end is not None:
+                        try:
+                            self.on_end(self.match)
+                        except Exception:
+                            pass
                     break
             next_tick += world.FIXED_DT
             delay = max(0.0, next_tick - time.monotonic())
             self._stop.wait(delay)
+
+    def _emit_snapshot(self) -> None:
+        try:
+            self.socketio.emit("snapshot", self.match.snapshot(), room=self.room)
+        except Exception:
+            pass
 
     def stop(self) -> None:
         self._stop.set()
@@ -103,18 +116,34 @@ class MatchManager:
         self._lock = threading.Lock()
         self._threads: dict[str, MatchThread] = {}
         self._sid_run: dict[str, str] = {}
+        self._on_end = None  # callback(run_id, final_snapshot)
+
+    def set_on_end(self, cb) -> None:
+        self._on_end = cb
 
     def get_or_create_match(
-        self, run_id: str, seed=None, target_score=WEB_TARGET_SCORE, start_hp=WEB_START_HP
+        self,
+        run_id: str,
+        seed=None,
+        target_score=WEB_TARGET_SCORE,
+        start_hp=WEB_START_HP,
     ) -> MatchThread:
         with self._lock:
             th = self._threads.get(run_id)
             if th is None:
                 match = Match(seed=seed, target_score=target_score, start_hp=start_hp)
-                th = MatchThread(self.socketio, match, room=run_id)
+                th = MatchThread(self.socketio, match, room=run_id,
+                                 on_end=lambda m: self._handle_match_end(run_id, m.snapshot()))
                 th.start()
                 self._threads[run_id] = th
             return th
+
+    def _handle_match_end(self, run_id: str, final_snapshot: dict) -> None:
+        if self._on_end is not None:
+            try:
+                self._on_end(run_id, final_snapshot)
+            except Exception:
+                pass
 
     def get_match(self, run_id: str) -> MatchThread | None:
         with self._lock:
@@ -148,14 +177,42 @@ def init_socketio(app, socketio) -> None:
     manager = MatchManager(socketio)
     app.extensions["pongue_match_manager"] = manager
 
+    def on_match_end(run_id: str, final_snapshot: dict) -> None:
+        """Called by a match thread when a match reaches gameover.
+
+        Applies the match result to the run and advances the node (game over /
+        victory / next node). Runs inside a Flask app context so the DB session
+        works.
+        """
+        repos = build_repos(supabase_enabled=app.config.get("SUPABASE_ENABLED", False))
+        machine = RunMachine(repos)
+        with app.app_context():
+            run = repos.run.get_run(run_id)
+            if run is None or run.status != "active":
+                return
+            nodes = (run.map or {}).get("nodes", [])
+            node = next((n for n in nodes if n["index"] == run.node_index), None)
+            if node is None:
+                return
+            outcome = machine.apply_match_result(run, node, final_snapshot)
+            outcomes = run.map.setdefault("outcomes", {})
+            outcomes[str(run.node_index)] = {
+                "type": node["type"],
+                "match": outcome,
+                "hp": run.hp,
+                "coins": run.coins,
+            }
+            machine._finalize_node(run, node, outcome)
+            repos.run.save_run(run)
+
+    manager.set_on_end(on_match_end)
+
     @socketio.on("connect")
     def on_connect():
-        # Nothing to do until the client joins a match room.
         return
 
     @socketio.on("disconnect")
     def on_disconnect():
-        # Auto-pause on disconnect so the match can resume or be forfeited.
         sid = request.sid
         run_id = manager.sid_run(sid) if manager else None
         if run_id:
@@ -171,7 +228,25 @@ def init_socketio(app, socketio) -> None:
         run_id = data.get("run_id") if data else None
         if not run_id or manager is None:
             return
-        th = manager.get_or_create_match(run_id)
+        # Seed the match from the run's current node so the sim is deterministic
+        # and tied to the run (anti-scum).
+        seed = None
+        target_score = WEB_TARGET_SCORE
+        start_hp = WEB_START_HP
+        try:
+            run = models.db.session.get(models.Run, run_id)
+            if run is not None:
+                nodes = (run.map or {}).get("nodes", [])
+                node = next((n for n in nodes if n["index"] == run.node_index), None)
+                if node is not None:
+                    seed = node.get("node_seed")
+                    target_score = 7 if node["type"] == "elite" else run.target_score
+                    start_hp = run.hp
+        except Exception:
+            pass
+
+        th = manager.get_or_create_match(run_id, seed=seed, target_score=target_score,
+                                         start_hp=start_hp)
         join_room(run_id)
         manager.set_sid_run(sid, run_id)
         emit("joined", {"run_id": run_id, "phase": th.match.phase})
@@ -195,8 +270,4 @@ def init_socketio(app, socketio) -> None:
         th = manager.get_match(run_id)
         if th is not None:
             paused = th.toggle_pause()
-            emit(
-                "pause_state",
-                {"paused": paused, "run_id": run_id},
-                room=run_id,
-            )
+            emit("pause_state", {"paused": paused, "run_id": run_id}, room=run_id)

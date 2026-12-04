@@ -1,43 +1,41 @@
-{% extends "base.html" %}
-{% block title %}Match{% endblock %}
-{% block body_class %}match{% endblock %}
-{% block extra_head %}
-<style>
-  .match-page { display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 0.5rem 0; }
-  .controls { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; margin-top: 0.5rem; }
-  .controls .btn { min-height: 44px; padding: 0.6rem 1rem; font-size: 0.9rem; }
-</style>
-{% endblock %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Match — PONGUE</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <script src="{{ url_for('static', filename='js/vendor/socket.io.js') }}" defer></script>
+</head>
+<body class="match">
+  <main class="container page">
+    <div class="match-page">
+      <div class="match-view" id="match-view" aria-label="Pong match canvas">
+        <canvas id="game" width="1280" height="720" role="application" aria-label="Match canvas controlled by keyboard/touch"></canvas>
+        <div class="match-hud">
+          <div id="hud-left">HP <span id="hp">5</span></div>
+          <div id="hud-score">0 &mdash; 0</div>
+          <div id="hud-right">Ability <span id="ability">Smash</span></div>
+        </div>
+        <div id="connecting" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); background:rgba(5,5,11,0.6); z-index:2;">Connecting to match&hellip;</div>
+      </div>
 
-{% block content %}
-<div class="match-page">
-  <div class="match-view" id="match-view" aria-label="Pong match canvas">
-    <canvas id="game" width="1280" height="720" role="application" aria-label="Match canvas controlled by keyboard/touch"></canvas>
-    <div class="match-hud">
-      <div id="hud-left">HP <span id="hp">5</span></div>
-      <div id="hud-score">0 &mdash; 0</div>
-      <div id="hud-right">Ability <span id="ability">Smash</span></div>
+      <div class="controls" role="toolbar" aria-label="Match controls">
+        <button id="btn-up" class="btn" title="Move paddle up (W / Up)">&#9650;</button>
+        <button id="btn-down" class="btn" title="Move paddle down (S / Down)">&#9660;</button>
+        <button id="btn-ability" class="btn primary" title="Active ability (Space)">Ability</button>
+        <button id="btn-pause" class="btn ghost" title="Pause (Esc)">Pause</button>
+      </div>
     </div>
-    <div id="connecting" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); background:rgba(5,5,11,0.6); z-index:2;">Connecting to match&hellip;</div>
-  </div>
+  </main>
 
-  <div class="controls" role="toolbar" aria-label="Match controls">
-    <button id="btn-up" class="btn" title="Move paddle up (W / Up)">&#9650;</button>
-    <button id="btn-down" class="btn" title="Move paddle down (S / Down)">&#9660;</button>
-    <button id="btn-ability" class="btn primary" title="Active ability (Space)">Ability</button>
-    <button id="btn-pause" class="btn ghost" title="Pause (Esc)">Pause</button>
-  </div>
-</div>
-
-{% block extra_js %}
-<script defer>
-(function(){
-  // Hints the thin JS client (static/js/client.js) where to draw and how to
-  // connect. The client owns rendering + input; this page owns nothing else.
-  var socketUrl = window.location.origin.replace(/^http/, 'ws') + '/socket.io/';
-  var canvas = document.getElementById('game');
-  window.PONGUE_CLIENT_CONFIG = { canvas: canvas, socketUrl: socketUrl, runId: '{{ run_id }}' };
-})();
-</script>
-{% endblock %}
-{% endblock %}
+  <script defer>
+    (function(){
+      var socketUrl = window.location.origin.replace(/^http/, 'ws') + '/socket.io/';
+      var canvas = document.getElementById('game');
+      window.PONGUE_CLIENT_CONFIG = { canvas: canvas, socketUrl: socketUrl, runId: '{{ run_id }}' };
+    })();
+  </script>
+  <script src="{{ url_for('static', filename='js/client.js') }}" defer></script>
+</body>
+</html>

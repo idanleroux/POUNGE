@@ -38,12 +38,12 @@ def create_app(config_name: str | None = None) -> Flask:
     # --- Blueprints ---
     from .web.pages import pages_bp
     from .web.api import api_bp
-    from .web.sockets import sockets_bp  # registers SocketIO event handlers
+    from .web.sockets import sockets_bp, init_socketio
 
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp)
-    # sockets_bp is a namespace holder for SocketIO handlers; registered below.
     app.register_blueprint(sockets_bp)
+    init_socketio(app, extensions.socketio)
 
     # Health endpoint lives in the pages blueprint (/healthz, /admin/health).
 

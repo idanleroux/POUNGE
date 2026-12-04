@@ -36,6 +36,7 @@ DEFAULT_START_HP: int = 5
 # Timing
 FIXED_HZ: int = 120
 FIXED_DT: float = 1.0 / FIXED_HZ
+SNAPSHOT_HZ: int = 40
 RALLY_FAILSAFE_S: float = 25.0
 
 __all__ = [
@@ -57,5 +58,6 @@ __all__ = [
     "DEFAULT_START_HP",
     "FIXED_HZ",
     "FIXED_DT",
+    "SNAPSHOT_HZ",
     "RALLY_FAILSAFE_S",
 ]

@@ -4,10 +4,14 @@ import { drawText } from '../render/draw.js';
 const boot = {
   name: SCENE.BOOT,
   _t: 0,
-  enter() { this._t = 0; },
+  enter() {
+    this._t = 0;
+    console.log('[boot] enter');
+  },
   update(dt, input) {
     this._t += dt;
-    if (this._t > 0.6 || input.justPressed('confirm') || input.justPressed('ability')) {
+    if (this._t > 0.6) {
+      console.log('[boot] advancing to title after', this._t, 's');
       setScene(SCENE.TITLE, {});
     }
   },

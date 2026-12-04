@@ -14,6 +14,7 @@ const title = {
   _sel: 0,
   _t: 0,
   enter() {
+    console.log('[title] enter');
     this._sel = 0;
     this._t = 0;
     resumeAudio();

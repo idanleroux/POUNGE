@@ -189,6 +189,7 @@ window.addEventListener('unhandledrejection', (ev) => {
 });
 
 export function start(canvasEl) {
+  console.log('[main] start() called');
   _canvas = canvasEl;
   const ctx = canvasEl.getContext('2d', { alpha: false });
   if (!ctx) {
@@ -197,6 +198,19 @@ export function start(canvasEl) {
   }
   _ctx = ctx;
   _ctx.imageSmoothingEnabled = true;
+
+  // Immediate feedback: bright magenta fill so we know the canvas context works
+  // even before any scene loads.
+  const w = canvasEl.width / Math.max(1, _dpr);
+  const h = canvasEl.height / Math.max(1, _dpr);
+  _ctx.setTransform(1, 0, 0, 1, 0, 0);
+  _ctx.fillStyle = '#ff00ff';
+  _ctx.fillRect(0, 0, w, h);
+  _ctx.fillStyle = '#ffffff';
+  _ctx.font = 'bold 24px monospace';
+  _ctx.textAlign = 'center';
+  _ctx.textBaseline = 'middle';
+  _ctx.fillText('PONGUE — starting...', w / 2, h / 2);
 
   window.addEventListener('resize', _resize);
   _resize();
@@ -210,6 +224,7 @@ export function start(canvasEl) {
   _lastTime = performance.now();
   _running = true;
   _loop();
+  console.log('[main] loop started');
 }
 
 export function stop() {

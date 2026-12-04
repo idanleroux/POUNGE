@@ -23,7 +23,10 @@ If you downloaded the repository as a ZIP from GitHub:
    # then open http://localhost:8000
    ```
 
-   **Option C — Open directly (no server):**
+   **Option C — One-click Windows launcher (easiest):**
+   Double-click `run.bat` (or right-click `run.ps1` → "Run with PowerShell"). It starts a local server and opens the game in your browser automatically.
+
+   **Option D — Open directly (no server):**
    Just double-click `index.html` to open it in your browser. All paths are relative, so it works from the file system. Audio starts on the first keypress/mouse click.
 
 ## How to run (short version)

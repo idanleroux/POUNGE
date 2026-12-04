@@ -136,6 +136,7 @@ function _step(dt) {
 // for a black screen.
 function _showErrorOnCanvas(message) {
   try {
+    if (!_canvas) return;
     const c = _canvas;
     const w = c.width / Math.max(1, _dpr);
     const h = c.height / Math.max(1, _dpr);

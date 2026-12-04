@@ -1,4 +1,4 @@
-import { registerScene, setScene, SCENE, INPUT } from '../main.js';
+import { registerScene, setScene, SCENE, INPUT, CONFIG } from '../main.js';
 import { input } from '../input.js';
 import { drawText, drawPanel } from '../render/draw.js';
 import { SFX } from '../audio.js';

@@ -2,18 +2,35 @@
 
 Single-player roguelike built on Pong. Neon vector / synthwave aesthetic, all art drawn with code, zero dependencies.
 
-## How to run
+## Install from ZIP (no git required)
 
-Option A — local static server (recommended):
-```
-./serve.sh
-# then open http://localhost:8000
-```
-Or with Node:
-```
-npx http-server -p 8000
-```
-Or just open `index.html` directly in a browser (all paths are relative; audio starts on first input).
+If you downloaded the repository as a ZIP from GitHub:
+
+1. **Download** the ZIP from the GitHub repo page (Code → Download ZIP) and extract it to a folder.
+2. **Open a terminal** in that folder (the one containing `index.html`).
+3. **Run it** using one of these methods:
+
+   **Option A — Python static server (recommended, works everywhere):**
+   ```
+   python3 -m http.server 8000
+   # then open http://localhost:8000 in your browser
+   ```
+   (On Windows, `python` may work instead of `python3`.)
+
+   **Option B — Node.js:**
+   ```
+   npx http-server -p 8000
+   # then open http://localhost:8000
+   ```
+
+   **Option C — Open directly (no server):**
+   Just double-click `index.html` to open it in your browser. All paths are relative, so it works from the file system. Audio starts on the first keypress/mouse click.
+
+## How to run (short version)
+
+- `./serve.sh`  (then open http://localhost:8000)
+- or `python3 -m http.server 8000`
+- or open `index.html` directly
 
 No build step, no bundler, no npm dependencies. Vanilla JavaScript ES modules.
 
@@ -71,3 +88,17 @@ Logic is kept separate from rendering/DOM so it runs headless. A headless bot (`
 ## Save data
 
 Settings, meta-progression, unlocks, and best runs are stored in `localStorage` (keyed `pongue_*`), versioned, with an in-memory fallback.
+
+## Troubleshooting
+
+- **Audio doesn't play:** Browsers block audio until you interact with the page. Press any key, click, or tap once, then audio starts automatically.
+- **Blank / black screen on direct file open:** Some browsers restrict ES modules when opening `file://` URLs. Use a static server (Option A or B) if the game doesn't load.
+- **Looks squashed on mobile:** Rotate your device to landscape. A "rotate device" hint appears in portrait on small screens.
+- **Save data not persisting:** Private/incognito mode or blocked `localStorage` falls back to in-memory only (progress resets when you close the tab).
+
+## Controls
+
+- **Move paddle:** W/S or Up/Down (keyboard), mouse Y, or drag on the left half (touch)
+- **Ability:** Space / click / on-screen ability button
+- **Pause:** Esc
+- **Menu confirm/back:** Enter / Backspace

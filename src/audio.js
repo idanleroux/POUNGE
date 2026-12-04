@@ -56,7 +56,7 @@ function _gain() {
   return g;
 }
 
-const _sfxGain = _ctx ? _gain() : null;
+let _sfxGain = _ctx ? _gain() : null;
 
 function _startedCheck() {
   _ensureCtx();
@@ -66,8 +66,7 @@ function _startedCheck() {
   }
   _started = true;
   if (!_sfxGain) {
-    const g = _gain();
-    _sfxGain.connect(_ctx.destination);
+    _sfxGain = _gain();
   }
   return true;
 }

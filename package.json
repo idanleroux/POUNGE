@@ -1,0 +1,10 @@
+{
+  "name": "pongue",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "PONGUE — A Pong Roguelike (vanilla JS, HTML5 Canvas)",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "sim": "node tools/simulate.js"
+  }
+}

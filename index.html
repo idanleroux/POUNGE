@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>PONGUE — A Pong Roguelike</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    background: #05050a;
+    color: #fff;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;           // prevent scroll; canvas letterboxes instead
+    touch-action: none;         // let the game handle touch
+  }
+  canvas {
+    display: block;
+    margin: auto;
+    background: #000;
+    image-rendering: crisp-edges;
+  }
+  #rotate-hint {
+    display: none;
+    position: fixed; inset: 0;
+    background: #0a0a12;
+    color: #ff00ff;
+    align-items: center; justify-content: center;
+    font-size: 1.5rem; font-weight: bold;
+    z-index: 50; text-align: center;
+    line-height: 1.6;
+  }
+  @media (orientation: portrait) and (max-width: 700px) {
+    #rotate-hint { display: flex; }
+  }
+</style>
+</head>
+<body>
+<div id="rotate-hint">Rotate your device to landscape<br>for the best experience.</div>
+<canvas id="game"></canvas>
+<script type="module">
+  import { start } from './src/main.js';
+  import './src/scenes/title.js';
+  import './src/scenes/map.js';
+  import './src/scenes/match.js';
+  import './src/scenes/reward.js';
+  import './src/scenes/shop.js';
+  import './src/scenes/event.js';
+  import './src/scenes/rest.js';
+  import './src/scenes/gameover.js';
+  import './src/scenes/victory.js';
+  import './src/scenes/settings.js';
+  import './src/scenes/codex.js';
+  import './src/scenes/vault.js';
+  import './src/scenes/summary.js';
+  import './src/scenes/newrun.js';
+  import './src/scenes/tutorial.js';
+  import './src/scenes/pause.js';
+  import './src/scenes/loader.js';
+
+  const canvas = document.getElementById('game');
+  start(canvas);
+</script>
+</body>
+</html>

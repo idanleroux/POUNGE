@@ -44,8 +44,8 @@ export class Input {
       touchstart: this._onTouchStart.bind(this),
       touchmove: this._onTouchMove.bind(this),
       touchend: this._onTouchEnd.bind(this),
-      gamepadconnected: this._onGamepad.bind(this),
-      gamepaddisconnected: this._onGamepad.bind(this),
+      gamepadconnected: this._pollGamepad.bind(this),
+      gamepaddisconnected: this._pollGamepad.bind(this),
     };
 
     this.gamepads = [];

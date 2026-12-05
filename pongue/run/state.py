@@ -68,10 +68,8 @@ class RunMachine:
             "act": run.act, "hp_before": run.hp, "coins_before": run.coins,
         }
 
-        ball_mult, paddle_mult = self._loadout_multipliers(run)
-
         if ntype in (MATCH, ELITE, BOSS):
-            outcome.update(self._resolve_match(run, node, bot, ball_mult, paddle_mult))
+            outcome.update(self._resolve_match(run, node, bot, run.upgrades))
         elif ntype == SHOP:
             outcome.update(self._shop(run))
         elif ntype == REST:
@@ -123,17 +121,40 @@ class RunMachine:
         opponent_points = int(scores[1])
         player_points = int(scores[0])
 
-        # Each conceded point costs 1 HP.
-        run.hp = max(0, run.hp - opponent_points)
+        # --- HP: conceded points, with defense run-effects ---
+        conceded = opponent_points
+        # Armor Plating: the first conceded point each match is free.
+        if conceded > 0 and self._stacks(run, "armor_plating") > 0:
+            upg = run.upgrades.setdefault("armor_plating", {})
+            if not upg.get("used"):
+                conceded -= 1
+                upg["used"] = True
+        # Second Wind: once per run, ignore a lost point.
+        if conceded > 0 and self._stacks(run, "second_wind") > 0:
+            upg = run.upgrades.setdefault("second_wind", {})
+            if not upg.get("used"):
+                conceded -= 1
+                upg["used"] = True
+        run.hp = max(0, run.hp - conceded)
 
-        # Coins: base + per point + win bonus + economy upgrades.
+        # Lifesteal / Sanguine: heal 1 HP per N points scored (capped at 5).
+        lifesteal_stacks = self._stacks(run, "lifesteal")
+        if lifesteal_stacks > 0:
+            every = 6 if self._has(run, "sanguine") else 8
+            run.hp = min(5, run.hp + player_points // every)
+
+        # --- Coins: base + per point + win bonus + economy run-effects ---
         coins = 10 + player_points * 2 + (25 if won else 0)
-        stacks = self._stacks(run, "pocket_change")
-        coins += player_points * stacks
+        pc = self._stacks(run, "pocket_change")  # pocket_change + greedy both key here
+        coins += player_points * pc
         if self._stacks(run, "interest") > 0:
             rate = float(get_upgrade("interest").effect.get("rate", 0.10))
             cap = float(get_upgrade("interest").effect.get("cap", 25))
             coins += min(int(coins * rate), int(cap))
+        if self._stacks(run, "two_for_one") > 0:
+            coins += player_points * 2
+        if self._stacks(run, "blind_faith") > 0:
+            coins += player_points * 2
         run.coins = int(run.coins) + int(coins)
 
         record_id = None
@@ -165,11 +186,25 @@ class RunMachine:
             "duration_s": int(snapshot.get("t", 0)),
         }
 
-    def _resolve_match(self, run, node, bot, ball_mult, paddle_mult):
+    def _resolve_match(self, run, node, bot, upgrades):
         node_seed = node.get("node_seed", self.rng.randint(0, 2**31 - 1))
-        target_score = 7 if node["type"] == ELITE else run.target_score
+        ntype = node["type"]
+        if ntype == BOSS:
+            target_score = 9
+        elif ntype == ELITE:
+            target_score = 7
+        else:
+            target_score = run.target_score
+        # Opponent personality + custom paddle size.
+        from ..content.opponents import make_ai, ARCHETYPES
+
+        ai = make_ai(node.get("opponent"))
+        opp_paddle_h = None
+        arch = ARCHETYPES.get(ai.personality)
+        if arch is not None and arch.paddle_height is not None:
+            opp_paddle_h = arch.paddle_height
         match = Match(seed=node_seed, target_score=target_score, start_hp=run.hp,
-                      ball_speed_mult=ball_mult, paddle_speed_mult=paddle_mult)
+                      upgrades=upgrades, ai=ai, opponent_paddle_h=opp_paddle_h)
         snap = bot.play(match)
         return self.apply_match_result(run, node, snap)
 
@@ -188,8 +223,57 @@ class RunMachine:
         return {"event": True, "note": "event choices wired in M4; auto-skipping for now"}
 
     def _reward(self, run):
-        # M5: real 1-of-3 upgrade picker.
-        return {"reward": True, "note": "reward picker wired in M5; auto-skipping for now"}
+        """Offer 3 upgrades; the bot/player picks one (auto-pick first here)."""
+        options = self.pick_reward(run)
+        if not options:
+            return {"reward": True, "skipped": True}
+        # Bot auto-picks the first option; a real player chooses via the web UI.
+        chosen = options[0]
+        self.apply_reward(run, chosen.id)
+        return {"reward": True, "chosen": chosen.id, "options": [o.id for o in options]}
+
+    def pick_reward(self, run):
+        """Weighted 1-of-3 upgrade offer: no duplicate non-stackables, never all
+        useless, always commons-weighted."""
+        owned = set((run.upgrades or {}).keys())
+        pool = [u for u in all_upgrades() if u.stackable or u.id not in owned]
+        if not pool:
+            return []
+        commons = [u for u in pool if u.rarity == "common"]
+        others = [u for u in pool if u.rarity != "common"]
+        opts = []
+        opts.extend(self.rng.sample(commons, min(2, len(commons))))
+        opts.extend(self.rng.sample(others, min(1, len(others))))
+        seen, deduped = set(), []
+        for o in opts:
+            if o.id not in seen:
+                seen.add(o.id)
+                deduped.append(o)
+        while len(deduped) < 3:
+            added = False
+            for o in pool:
+                if o.id not in seen:
+                    seen.add(o.id)
+                    deduped.append(o)
+                    added = True
+                    break
+            if not added:
+                break
+        return deduped[:3]
+
+    def apply_reward(self, run, uid: str) -> dict:
+        """Add an upgrade to the run and run its one-time acquire effects."""
+        upg = get(uid)
+        if upg is None:
+            return {"applied": False, "uid": uid}
+        data = run.upgrades.setdefault(uid, {"stacks": 0})
+        if upg.stackable and data["stacks"] < upg.max_stacks:
+            data["stacks"] += 1
+        elif not upg.stackable:
+            data["stacks"] = 1
+        self.apply_acquire_effects(run, uid)
+        return {"applied": True, "uid": uid, "stacks": data["stacks"], "name": upg.name}
+
 
     # ------------------------------------------------------------------ helpers
     def _stacks(self, run, uid: str) -> int:
@@ -198,17 +282,10 @@ class RunMachine:
             return int(data.get("stacks", 1))
         return 1 if data else 0
 
-    def _loadout_multipliers(self, run):
-        ball_mult = 1.0
-        paddle_mult = 1.0
-        for uid, data in (run.upgrades or {}).items():
-            stacks = self._stacks(run, uid)
-            upg = get_upgrade(uid)
-            if upg is None:
-                continue
-            eff = upg.effect
-            if "ball_speed_mult" in eff:
-                ball_mult += eff["ball_speed_mult"] * stacks
-            if "paddle_speed_mult" in eff:
-                paddle_mult += eff["paddle_speed_mult"] * stacks
-        return max(0.2, ball_mult), max(0.5, paddle_mult)
+    def _has(self, run, uid: str) -> bool:
+        return (run.upgrades or {}).get(uid) is not None
+
+    def apply_acquire_effects(self, run, uid: str) -> None:
+        """Run one-time effects when an upgrade is added to a run."""
+        if uid == "glass_cannon":
+            run.hp = max(0, run.hp - 2)

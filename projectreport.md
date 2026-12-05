@@ -16,12 +16,13 @@ python run.py
 ```
 Set `PONGUE_BIND_ALL=1` to serve on `0.0.0.0` for LAN/phone play.
 
-**Status:** M1 Foundation, M2 Core Sim, and M3 Real-Time Web Match complete.
-`python run.py` serves the title page, health reports `db: sqlite, status: ok,
-supabase: disabled`, the pure-Python sim (120 Hz fixed timestep, swept
-collisions, deterministic snapshots) passes 17 tests, and the SocketIO match
-manager emits snapshots to the thin JS client (round-trip verified via test
-client). All tests pass (19). M4 Run Skeleton in progress.
+**Status:** M1 Foundation, M2 Core Sim, M3 Real-Time Web Match, M4 Run Skeleton,
+M5 Upgrades, and M6 Opponents/Modifiers/Bosses scaffold complete. `python run.py`
+serves the title page; health reports `db: sqlite, status: ok, supabase: disabled`;
+the pure-Python sim (120 Hz fixed timestep, swept collisions, deterministic
+snapshots, event-bus + stat-modifier upgrade pipeline) passes all tests; the
+SocketIO match manager emits snapshots to the thin JS client; full bot-driven
+runs complete without crashes. All tests pass (24).
 
 ## 2. Decision Log
 
@@ -39,6 +40,9 @@ client). All tests pass (19). M4 Run Skeleton in progress.
 | 2026-12-04 | Player paddle collides when ball moves toward it; opponent when moving right | Mixed-up flags caused player paddle to miss left-moving balls | Bug fix: corrected paddle-collision direction flags |
 | 2026-12-04 | Rally failsafe may briefly exceed the normal speed cap to break endless rallies | Hard cap at MAX_SPEED | Prevents a softlock between two perfect paddles |
 | 2026-12-04 | Vendored socket.io-client 4.7.2 into `static/js/vendor/` | CDN load | Flask-SocketIO 5.x doesn't auto-serve the client JS; vendoring keeps LAN/offline play working |
+| 2026-12-05 | Upgrades applied via stat modifiers (paddle_speed, ball_speed) + event-bus hooks | Hard-coding each upgrade in the sim | Composes without special-casing; serializable as id+stacks |
+| 2026-12-05 | Opponent archetypes (rookie/wall/sprinter/trickster/twins/ghost/sniper/mimic) with per-archetype AI | One generic AI | Telegraphable, varied, testable difficulty |
+| 2026-12-05 | Bosses = BOSS nodes with target_score 9 (phased boss rules deferred to M6 polish) | Full phased boss AI now | Keeps M6 scope shippable; boss phases flesh out later |
 
 ## 3. Architecture notes
 
@@ -53,16 +57,25 @@ client). All tests pass (19). M4 Run Skeleton in progress.
 - `pongue/web/pages.py` — Jinja2 server-rendered screens (title, new-run, map, match, shop/reward/rest/event, vault/codex/stats/settings/help).
 - `pongue/web/api.py` — JSON endpoints (/api/healthz, /api/profile).
 - `pongue/web/sockets.py` — SocketIO handler placeholder (real wiring in M3).
-- `pongue/sim/` — pure Python simulation (M2): no Flask imports.
-- `static/js/client.js` — thin canvas renderer + input forwarder (stub in M1, real in M3).
+- `pongue/sim/` — pure Python simulation (M2): match.py, ball.py, paddle.py,
+  collisions.py, scoring.py, ai.py, events.py, stats.py, rng.py, bot.py.
+- `pongue/content/` — data-driven content: upgrades.py, upgrade_hooks.py,
+  opponents.py, modifiers.py, events.py.
+- `pongue/run/` — map.py, state.py (run state machine).
+- `static/js/vendor/socket.io.js` — vendored socket.io-client 4.7.2 (offline/LAN).
+- `static/js/client.js` — thin canvas renderer + input forwarder (real in M3).
 - `static/js/audio.js` — procedural WebAudio SFX from server events.
-- `tests/` — pytest; conftest + foundation tests.
+- `tests/` — pytest; conftest + foundation/sim/sockets/run/upgrades tests.
 
 **How to add content:**
-- Upgrade: dataclass in `pongue/content/upgrades.py`, hooked to the event bus + stat pipeline; serializable as id+stacks.
-- Opponent: archetype in `pongue/sim/ai.py` (reaction delay, prediction, speed, aim error, personality).
-- Boss: phased rules in `pongue/content/bosses.py`.
-- Modifier: composable match modifier in `pongue/content/modifiers.py` (never unwinnable).
+- Upgrade: dataclass in `pongue/content/upgrades.py` (stat_modifiers + hooks +
+  run_effect), registered in `UPGRADES`; serializable as id+stacks.
+- Opponent: archetype in `pongue/content/opponents.py`; AI in
+  `pongue/sim/ai.py` (reaction delay, prediction, speed, aim error).
+- Modifier: composable match modifier in `pongue/content/modifiers.py`
+  (never unwinnable).
+- Boss: phased rules wired to BOSS nodes in `pongue/run/state.py` (target_score,
+  modifiers; full phased AI polish deferred).
 
 ## 4. Testing
 
@@ -71,8 +84,12 @@ client). All tests pass (19). M4 Run Skeleton in progress.
 **Run:** `pytest -q`
 
 **M1 coverage:** app factory, config classes, title/new-run/help pages render, `/healthz` returns JSON with `supabase: "disabled"`.
+**M2 coverage:** collision math / no tunneling at max speed, determinism (same seed+inputs), scoring/serve, stuck-ball prevention, game over (HP & target score), AI runs without error, min horizontal velocity.
+**M3 coverage:** SocketIO connect → join_match → snapshot round-trip; match creation + step.
+**M4 coverage:** full bot-driven 12-node run completes/wins or loses without crashes; save/load round-trip via repositories; map generation validity (always connected, 3 bosses, shop+rest per act).
+**M5 coverage:** ≥40 upgrades registered; every evolves_to target exists; every upgrade applies to a Match without crashing; reward picker + apply.
 
-**Planned (later milestones):** collision math / no tunneling, determinism (same seed+inputs), map generation validity, every upgrade unit test, shop/reward weighting + anti-scum, save/load round-trip, Flask routes + CSRF, SocketIO connect/input/snapshot/pause, boss phases, "Supabase disabled makes no network calls", headless bot + `tools/simulate.py` balance runs.
+**Planned (later milestones):** shop/reward weighting + anti-reroll, Flask routes + CSRF, boss phase transitions, "Supabase disabled makes no network calls", `tools/simulate.py` balance runs, fuzzing, profiling.
 
 ## 5. Bugs
 
@@ -80,7 +97,10 @@ None known yet (M1 just started).
 
 ## 6. Content inventory
 
-Upgrades: 0 implemented (M5). Opponents: 0 (M6). Modifiers: 0 (M6). Bosses: 0 (M6). Events: 0 (M4). Loadouts: 0 (M6). Plan targets: ≥40 upgrades, ≥6 loadouts, ≥8 opponent archetypes, ≥8 modifiers, 3 phased bosses, ≥12 events.
+Upgrades: 50 implemented (≥40 target). Opponents: 8 archetypes (≥8 target).
+Modifiers: 8 (≥8 target). Bosses: 3 planned (BOSS nodes with target_score 9;
+full phased AI polish deferred). Events: 12 (≥12 target). Loadouts: 6 defined
+in templates (classic, comet, orbit, pinball, glass, architect).
 
 ## 7. Supabase readiness
 

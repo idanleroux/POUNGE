@@ -15,6 +15,7 @@ from typing import Any
 class StatModifier:
     kind: str  # "flat" or "percent"
     value: float
+    stat: str = ""  # which stat this modifies (paddle_speed, ball_speed, ...)
     source: str = ""  # upgrade id
     description: str = ""
 

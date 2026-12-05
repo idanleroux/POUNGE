@@ -1,7 +1,12 @@
 """Match class: the authoritative pure-Python match simulation.
 
-step(inputs, dt) -> snapshot. Runs a fixed 120 Hz timestep internally using a
+step(dt) -> snapshot. Runs a fixed 120 Hz timestep internally using a
 seedable random.Random. Same seed + same inputs == identical outcome.
+
+Upgrades compose through two mechanisms, both registered at match start:
+  * stat modifiers (pongue/sim/stats.py) adjust paddle speed, ball speed, etc.
+  * event-bus hooks (pongue/content/upgrade_hooks.py) react to match events
+    (hit, score, concede, serve, tick, ability) without special-casing.
 """
 from __future__ import annotations
 
@@ -14,6 +19,9 @@ from .ball import Ball, Paddle
 from .rng import SeedableRandom
 from .events import EventBus, Event
 from .ai import OpponentAI
+from .stats import StatPipeline, StatModifier
+from ..content.upgrades import get as get_upgrade, all_upgrades
+from ..content.upgrade_hooks import HOOKS, _smash as default_smash_hook
 
 
 class Match:
@@ -26,11 +34,13 @@ class Match:
     target_score : int
         Points needed to win the match.
     start_hp : int
-        Player HP for the run (each conceded point costs 1).
+        Player HP at match start (each conceded point costs 1).
     ai : OpponentAI | None
         Opponent controller (a basic one is created if omitted).
     rng : SeedableRandom | None
         External RNG (a new seeded one is created if omitted).
+    upgrades : dict[str, int] | None
+        Owned upgrade id -> stacks, applied to this match.
     """
 
     def __init__(
@@ -40,19 +50,21 @@ class Match:
         start_hp: int = world.DEFAULT_START_HP,
         ai: OpponentAI | None = None,
         rng: SeedableRandom | None = None,
-        ball_speed_mult: float = 1.0,
-        paddle_speed_mult: float = 1.0,
+        upgrades: dict[str, int] | None = None,
+        opponent_paddle_h: float | None = None,
     ) -> None:
         self.seed = seed
         self.rng = rng if rng is not None else SeedableRandom(seed)
         self.target_score = int(target_score)
         self.start_hp = int(start_hp)
-        self.ball_speed_mult = float(ball_speed_mult)
-        self.paddle_speed_mult = float(paddle_speed_mult)
+        self.upgrades = dict(upgrades or {})
 
         self.ball = Ball(world.ARENA_W / 2.0, world.ARENA_H / 2.0)
         self.player = Paddle(world.PLAYER_PADDLE_X, world.ARENA_H / 2.0 - world.PADDLE_H / 2.0, "left")
         self.opponent = Paddle(world.OPPONENT_PADDLE_X, world.ARENA_H / 2.0 - world.PADDLE_H / 2.0, "right")
+        if opponent_paddle_h is not None:
+            self.opponent.h = float(opponent_paddle_h)
+            self.opponent.y = world.ARENA_H / 2.0 - self.opponent.h / 2.0
 
         self.ai = ai if ai is not None else OpponentAI()
 
@@ -67,10 +79,61 @@ class Match:
         self._player_target_y = self.player.center_y
         self._last_inputs: dict[str, Any] = {}
 
+        # Stat modifier pipelines, one per stat name.
+        self.stat_pipelines: dict[str, StatPipeline] = {}
+
+        # Event bus + upgrade hooks.
         self.bus = EventBus()
         self.events: list[Event] = []
+        # Hook-provided match state.
+        self.magnet = False
+        self.curve = False
+        self.speedup_blocked_until = 0
+        # Active ability cooldown (ticks). Default Smash: 1 second.
+        self.ability_cooldown = 0
+        self.ability_max_cooldown = world.FIXED_HZ
+        self.smash_next = False
+        self._register_upgrades()
 
         self._serve_ball()
+
+    # ------------------------------------------------------------------ upgrades
+    def _register_upgrades(self) -> None:
+        """Apply owned upgrades to this match: stat modifiers + event hooks."""
+        for uid, stacks in (self.upgrades or {}).items():
+            stacks = int(stacks)
+            if stacks <= 0:
+                continue
+            upg = get_upgrade(uid)
+            if upg is None:
+                continue
+            # Wide Body: taller player paddle.
+            if upg.id == "wide_body":
+                self.player.h += 24 * stacks
+            # Stat modifiers.
+            for sm in upg.stat_modifiers:
+                pipe = self.stat_pipelines.setdefault(sm["stat"], StatPipeline())
+                for _ in range(stacks):
+                    pipe.add(
+                        StatModifier(sm["kind"], sm["value"], stat=sm["stat"],
+                                     source=uid, description=upg.name)
+                    )
+            # Event-bus hooks.
+            for hook_name in upg.hooks:
+                for fn in HOOKS.get(hook_name, ()):
+                    self.bus.subscribe(hook_name, _make_hook_handler(self, fn, upg, stacks))
+
+        # Default Smash ability (always present).
+        self.bus.subscribe("ability", _make_hook_handler(self, default_smash_hook, None, 1))
+
+
+    def paddle_speed(self) -> float:
+        pipe = self.stat_pipelines.get("paddle_speed")
+        return pipe.compute(world.PADDLE_MAX_SPEED) if pipe else world.PADDLE_MAX_SPEED
+
+    def ball_speed_mult(self) -> float:
+        pipe = self.stat_pipelines.get("ball_speed")
+        return pipe.compute(1.0) if pipe else 1.0
 
     # ------------------------------------------------------------------ input
     def apply_input(self, inputs: dict[str, Any]) -> None:
@@ -80,6 +143,9 @@ class Match:
         if "target_y" in inputs and inputs["target_y"] is not None:
             self._player_target_y = float(inputs["target_y"])
         self._last_inputs = dict(inputs)
+        if inputs.get("ability") and self.ability_cooldown <= 0:
+            self.ability_cooldown = self.ability_max_cooldown
+            self.bus.publish("ability", self.tick, source="player")
 
     # ------------------------------------------------------------------ step
     def step(self, dt: float) -> dict[str, Any]:
@@ -91,13 +157,13 @@ class Match:
         if self.phase == "gameover":
             return self.snapshot()
 
-        # Fixed timestep: accumulate and run 120 Hz sub-steps.
         remaining = dt
         while remaining > 0.0:
             sub = min(world.FIXED_DT, remaining)
             self._fixed_substep(sub)
             remaining -= sub
             self.tick += 1
+            self.bus.publish("tick", self.tick)
 
         return self.snapshot()
 
@@ -106,7 +172,6 @@ class Match:
         if self.phase == "serve":
             self._update_serve(dt)
             return
-
         if self.phase == "play":
             self._update_play(dt)
 
@@ -115,8 +180,7 @@ class Match:
         if self.serve_countdown <= 0.0:
             self.serve_countdown = 0.0
             self._start_rally()
-            return  # rally launched; do not zero the velocity below
-        # Ball sits at center during serve countdown.
+            return
         self.ball.x = world.ARENA_W / 2.0
         self.ball.y = world.ARENA_H / 2.0
         self.ball.vx = 0.0
@@ -124,25 +188,24 @@ class Match:
         self.ball.active = False
 
     def _start_rally(self) -> None:
-        """Serve the ball toward whoever just lost the point."""
         self.phase = "play"
         self.rally_time = 0.0
         self.ball.active = True
         self.ball.x = world.ARENA_W / 2.0
         self.ball.y = world.ARENA_H / 2.0
 
-        # Serve toward the loser of the last point.
         if self.winner == "opponent":
-            # Opponent scored -> serve toward the player (left).
             toward_player = True
         elif self.winner == "player":
             toward_player = False
         else:
-            toward_player = True  # first serve: toward player
+            toward_player = True
 
         vx, vy = scoring.serve_angle_toward(toward_player, self.rng)
-        self.ball.set_speed(world.BASE_SPEED * self.ball_speed_mult, vx, vy)
-        self.bus.publish("serve", self.tick, vx=self.ball.vx, vy=self.ball.vy)
+        speed = world.BASE_SPEED * self.ball_speed_mult()
+        self.ball.set_speed(speed, vx, vy)
+        self.bus.publish("serve", self.tick, vx=self.ball.vx, vy=self.ball.vy,
+                         toward_player=toward_player)
 
     def _update_play(self, dt: float) -> None:
         self.rally_time += dt
@@ -164,6 +227,9 @@ class Match:
         b = self.ball
         b.x += b.vx * dt
         b.y += b.vy * dt
+        if self.curve and b.active:
+            # Curveball: bend the ball based on player paddle motion.
+            b.vy += self.player.vy * 0.6 * dt
 
         # --- Top / bottom wall collisions (swept) ---
         self._resolve_walls(b)
@@ -184,20 +250,17 @@ class Match:
             self.rally_time = 0.0
 
     def _resolve_walls(self, b: Ball) -> None:
-        # Top wall.
         if b.y - b.r < 0.0 and b.vy < 0:
             t = collisions.sweep_circle_wall(b.y, b.vy, b.r, top=True, dt=world.FIXED_DT)
             if t is not None:
-                # Rewind to impact, reflect, then continue remaining sub-step.
                 b.x += b.vx * t
                 b.y += b.vy * t
                 b.vy = -b.vy
-                b.y = b.r  # sit on wall
+                b.y = b.r
                 remaining = world.FIXED_DT - t
                 b.x += b.vx * remaining
                 b.y += b.vy * remaining
             self.bus.publish("wall", self.tick, side="top")
-        # Bottom wall.
         elif b.y + b.r > world.ARENA_H and b.vy > 0:
             t = collisions.sweep_circle_wall(b.y, b.vy, b.r, top=False, dt=world.FIXED_DT)
             if t is not None:
@@ -211,14 +274,12 @@ class Match:
             self.bus.publish("wall", self.tick, side="bottom")
 
     def _resolve_paddle_collision(self, b: Ball, paddle: Paddle, toward_player: bool) -> None:
-        """Swept circle-vs-AABB collision with a paddle. Reflects + hit angle."""
         if not b.active:
             return
-        # Only collide when the ball is traveling toward this paddle.
         if toward_player and b.vx > 0:
-            return  # ball moving right, away from player paddle
+            return
         if not toward_player and b.vx < 0:
-            return  # ball moving left, away from opponent paddle
+            return
 
         toi = collisions.sweep_circle_aabb(
             b.x, b.y, b.vx, b.vy, b.r,
@@ -227,43 +288,42 @@ class Match:
         if toi is None:
             return
 
-        # Move to impact point.
         b.x += b.vx * toi
         b.y += b.vy * toi
-
-        # Reflect horizontal velocity (paddle face is vertical).
         b.vx = -b.vx
 
-        # Hit angle based on where it struck the paddle face.
         angle = scoring.hit_angle_from_paddle(b.y, paddle)
-        speed = min(b.speed() * world.SPEEDUP, world.MAX_SPEED)
+        if self.tick >= self.speedup_blocked_until:
+            speed = min(b.speed() * world.SPEEDUP * self.ball_speed_mult(), world.MAX_SPEED)
+        else:
+            speed = min(b.speed() * self.ball_speed_mult(), world.MAX_SPEED)
+        # Smash: next hit is stronger.
+        if self.smash_next:
+            speed = min(speed * 1.6, world.MAX_SPEED * 1.4)
+            self.smash_next = False
 
-        # Direction: away from this paddle.
         if toward_player:
-            # Hit the player paddle -> ball travels right (toward opponent).
             base_vx = abs(math.cos(angle)) * speed
         else:
-            # Hit the opponent paddle -> ball travels left (toward player).
             base_vx = -abs(math.cos(angle)) * speed
         base_vy = math.sin(angle) * speed
-
-        # Add a little of paddle velocity as spin.
         base_vy += paddle.vy * 0.15
 
-        # Ensure a minimum horizontal component so rallies never go vertical.
         min_hx = 120.0
         if abs(base_vx) < min_hx:
             base_vx = math.copysign(min_hx, base_vx)
 
         b.set_speed(speed, base_vx, base_vy)
 
-        # Nudge the ball out of the paddle to prevent sticking.
         if toward_player:
             b.x = paddle.right + b.r + 1.0
         else:
             b.x = paddle.left - b.r - 1.0
 
         event_type = "strong_hit" if speed > world.MAX_SPEED * 0.85 else "hit"
+        # Magnet: gently pull the ball toward the paddle center after a hit.
+        if self.magnet and toward_player and paddle.side == "left":
+            b.vy += (paddle.center_y - b.y) * 0.10
         self.bus.publish(
             event_type,
             self.tick,
@@ -273,7 +333,6 @@ class Match:
         )
 
     def _concede(self, opponent_scored: bool) -> None:
-        """A point ended. Opponent scored => player loses 1 HP."""
         self.ball.active = False
         self.phase = "serve"
         self.serve_countdown = world.SERVE_COUNTDOWN_S
@@ -282,15 +341,13 @@ class Match:
         if opponent_scored:
             self.scores[1] += 1
             self.hp -= 1
+            self.bus.publish("conceded", self.tick, scores=list(self.scores), hp=self.hp)
         else:
             self.scores[0] += 1
-        self.bus.publish(
-            "score",
-            self.tick,
-            opponent_scored=opponent_scored,
-            scores=list(self.scores),
-            hp=self.hp,
-        )
+            self.bus.publish("score", self.tick, opponent_scored=False,
+                             scores=list(self.scores), hp=self.hp)
+        self.bus.publish("score", self.tick, opponent_scored=opponent_scored,
+                         scores=list(self.scores), hp=self.hp)
         self._check_game_over()
 
     def _check_game_over(self) -> None:
@@ -311,15 +368,13 @@ class Match:
         b = self.ball
         if not b.active:
             return
-        # The failsafe may briefly exceed the normal speed cap to guarantee the
-        # rally eventually ends (prevents a softlock/endless rally).
         speed = min(b.speed() * 1.15, world.MAX_SPEED * 1.5)
         b.set_speed(speed, b.vx, b.vy)
         self.bus.publish("rally_failsafe", self.tick, speed=speed)
 
     def _move_paddle_toward(self, paddle: Paddle, target_y: float, dt: float) -> None:
         diff = target_y - paddle.center_y
-        step = world.PADDLE_MAX_SPEED * self.paddle_speed_mult * dt
+        step = self.paddle_speed() * dt
         if abs(diff) <= step:
             paddle.y = target_y - paddle.h / 2.0
         else:
@@ -327,13 +382,11 @@ class Match:
         paddle.clamp_to_arena()
 
     def _serve_ball(self) -> None:
-        """First serve: place ball at center, inactive until countdown."""
         self.ball.reset(world.ARENA_W / 2.0, world.ARENA_H / 2.0)
         self.ball.active = False
 
     # ------------------------------------------------------------------ snapshot
     def snapshot(self) -> dict[str, Any]:
-        """Server-authoritative state snapshot for the client (JSON-safe)."""
         taken = self.events
         self.events = []
         return {
@@ -386,3 +439,12 @@ class Match:
             ],
             "events": [{"type": e.type, "tick": e.tick, "data": dict(e.data)} for e in taken],
         }
+
+
+def _make_hook_handler(match, fn, upg, stacks):
+    def handler(event: Event) -> None:
+        try:
+            fn(match, event, upg, stacks)
+        except Exception:
+            pass
+    return handler

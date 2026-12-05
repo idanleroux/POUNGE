@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import random
 from typing import Any
-
 MATCH = "match"
 ELITE = "elite"
 SHOP = "shop"
@@ -42,6 +41,18 @@ def generate_map(seed: str | int, num_nodes: int = NUM_NODES, num_acts: int = NU
                 ntype = BOSS
             else:
                 ntype = _pick_non_boss(rng)
+
+            # Assign an opponent and optional modifier to match-type nodes.
+            opponent = None
+            modifier = None
+            if ntype in (MATCH, ELITE, BOSS):
+                opponent = rng.choice(["rookie", "wall", "sprinter", "trickster",
+                                       "twins", "ghost", "sniper", "mimic"])
+                if rng.random() < 0.35:
+                    modifier = rng.choice(["low_gravity_walls", "moving_obstacle",
+                                           "shrinking_arena", "double_time",
+                                           "mirror_controls", "portals", "speed_lanes"])
+
             nodes.append(
                 {
                     "id": f"n{idx}",
@@ -49,6 +60,8 @@ def generate_map(seed: str | int, num_nodes: int = NUM_NODES, num_acts: int = NU
                     "act": act,
                     "type": ntype,
                     "node_seed": rng.randint(0, 2**31 - 1),
+                    "opponent": opponent,
+                    "modifier": modifier,
                 }
             )
 

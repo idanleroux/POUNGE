@@ -16,13 +16,14 @@ python run.py
 ```
 Set `PONGUE_BIND_ALL=1` to serve on `0.0.0.0` for LAN/phone play.
 
-**Status:** M1 Foundation, M2 Core Sim, M3 Real-Time Web Match, M4 Run Skeleton,
-M5 Upgrades, and M6 Opponents/Modifiers/Bosses scaffold complete. `python run.py`
-serves the title page; health reports `db: sqlite, status: ok, supabase: disabled`;
-the pure-Python sim (120 Hz fixed timestep, swept collisions, deterministic
-snapshots, event-bus + stat-modifier upgrade pipeline) passes all tests; the
-SocketIO match manager emits snapshots to the thin JS client; full bot-driven
-runs complete without crashes. All tests pass (24).
+**Status:** M1–M8 substantially complete. `python run.py` serves the title page;
+health reports `db: sqlite, status: ok, supabase: disabled`; the pure-Python sim
+(120 Hz fixed timestep, swept collisions, deterministic snapshots, event-bus +
+stat-modifier upgrade pipeline, bot opponents) passes all tests; the SocketIO
+match manager emits snapshots to the thin JS client; full bot-driven runs
+complete without crashes. All 26 tests pass. Balance (Ascension 0): low bot
+~4% (rarely clears Act 2), medium bot ~19% (target 10-25%), high bot ~51%
+(target 40-70%).
 
 ## 2. Decision Log
 
@@ -43,6 +44,10 @@ runs complete without crashes. All tests pass (24).
 | 2026-12-05 | Upgrades applied via stat modifiers (paddle_speed, ball_speed) + event-bus hooks | Hard-coding each upgrade in the sim | Composes without special-casing; serializable as id+stacks |
 | 2026-12-05 | Opponent archetypes (rookie/wall/sprinter/trickster/twins/ghost/sniper/mimic) with per-archetype AI | One generic AI | Telegraphable, varied, testable difficulty |
 | 2026-12-05 | Bosses = BOSS nodes with target_score 9 (phased boss rules deferred to M6 polish) | Full phased boss AI now | Keeps M6 scope shippable; boss phases flesh out later |
+| 2026-12-05 | Meta backend (stats, leaderboard, shards, unlocks) in services; MetaService | Full vault UI now | Backend functional; vault UI placeholders remain for polish |
+| 2026-12-05 | Vendored socket.io-client 4.7.2 into `static/js/vendor/` | CDN load | Flask-SocketIO 5.x doesn't auto-serve the client JS; vendoring keeps LAN/offline play working |
+| 2026-12-05 | Balance tuned via bot parameters (reaction delay, aim noise, react distance) | Global game changes | Hit plan targets: medium 19%, high 51%, low 4% |
+| 2026-12-05 | Rally failsafe may briefly exceed the normal speed cap to break endless rallies | Hard cap at MAX_SPEED | Prevents a softlock between two perfect paddles |
 
 ## 3. Architecture notes
 
@@ -89,7 +94,9 @@ runs complete without crashes. All tests pass (24).
 **M4 coverage:** full bot-driven 12-node run completes/wins or loses without crashes; save/load round-trip via repositories; map generation validity (always connected, 3 bosses, shop+rest per act).
 **M5 coverage:** ≥40 upgrades registered; every evolves_to target exists; every upgrade applies to a Match without crashing; reward picker + apply.
 
-**Planned (later milestones):** shop/reward weighting + anti-reroll, Flask routes + CSRF, boss phase transitions, "Supabase disabled makes no network calls", `tools/simulate.py` balance runs, fuzzing, profiling.
+**M8 balance (Ascension 0, `tools/simulate.py`):** low bot ~4% (rarely clears Act 2), medium bot ~19% (target 10-25%), high bot ~51% (target 40-70%). 0 crashes over hundreds of headless runs.
+
+**Planned (later milestones):** shop/reward weighting + anti-reroll, Flask routes + CSRF, boss phase transitions, "Supabase disabled makes no network calls", fuzzing, profiling (`cProfile`).
 
 ## 5. Bugs
 

@@ -150,7 +150,7 @@ class LeaderboardEntry(Base):
 
     __tablename__ = "leaderboard_entry"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     profile_id: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("profile.id"), nullable=True, index=True
     )
